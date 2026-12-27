@@ -469,7 +469,17 @@ async function submit(state, instrument, body, reserveQuantity = 0) {
   }
 
   state.submitted += 1;
-  const status = String(result?.order?.status || '').toLowerCase();
+  // Market fills land asynchronously: the POST often answers "accepted"
+  // and the order turns filled/partially_filled a moment later. Poll it.
+  let status = String(result?.order?.status || '').toLowerCase();
+  const orderId = result?.receipt?.order_id || result?.order?.id;
+  for (let i = 0; i < 20 && !['filled','partially_filled','rejected','canceled','cancelled','expired'].includes(status) && orderId; i++) {
+    await sleep(750);
+    try {
+      const fresh = await api(`/v1/orders/${encodeURIComponent(orderId)}`);
+      status = String(fresh?.status || fresh?.order?.status || status).toLowerCase();
+    } catch { /* keep polling */ }
+  }
   const terminal = [
     'filled', 'partially_filled', 'rejected', 'canceled', 'cancelled', 'expired',
   ].includes(status);
@@ -498,7 +508,22 @@ async function freshBook(contract) {
 
 async function cycle(state) {
   if (state.pending) {
-    throw new Error('Unresolved journal intent; reconcile with broker before clearing pending');
+    // Reconcile a prior intent by its client_order_id before trading.
+    const cid = state.pending.order?.client_order_id;
+    let cleared = false;
+    if (cid) {
+      try {
+        const rows = await paginated(`/v1/orders?client_order_id=${encodeURIComponent(cid)}`);
+        const found = rows.find(o => o.client_order_id === cid);
+        if (found && ['filled','partially_filled','rejected','canceled','cancelled','expired'].includes(String(found.status).toLowerCase())) {
+          log('pending_reconciled', { clientOrderId: cid, status: found.status });
+          state.pending = null;
+          cleared = true;
+          await saveState(state);
+        }
+      } catch (e) { log('pending_reconcile_failed', { error: e.message }); }
+    }
+    if (!cleared) throw new Error('Unresolved journal intent; reconcile with broker before clearing pending');
   }
   if (Date.now() < START || Date.now() >= END) {
     log('outside_window');
