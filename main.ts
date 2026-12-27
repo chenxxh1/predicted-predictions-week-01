@@ -1,18 +1,22 @@
-// Sandbox entrypoint for predicted-predictions-week-01 (program/v1, Node 22, standard library only).
-// Copies PREDICTED.json from the repository root (/bot) to /output/PREDICTED.json.
-// Live trading runs on your own infrastructure using starter/node/bot.mjs or starter/python/main.py;
-// this sandbox runs with no network and env_secrets: false.
+// Steady Odds Harvest sandbox entrypoint.
+// The live bot trades on our own infrastructure; this entrypoint only
+// hands the signed PREDICTED.json bind receipt to the grader output.
+// No network and no secrets are needed in the sandbox.
 
-import { copyFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 
-const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const botDir = process.env.MAKEFUN_BOT_DIR?.trim() || "/bot";
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR?.trim() || "/output";
+const source = join(botDir, "PREDICTED.json");
+const destination = join(outputDir, "PREDICTED.json");
 
-mkdirSync(OUTPUT_DIR, { recursive: true });
 try {
-  copyFileSync(join(BOT_DIR, 'PREDICTED.json'), join(OUTPUT_DIR, 'PREDICTED.json'));
-} catch (err) {
-  console.error(`PREDICTED.json could not be copied from ${BOT_DIR}: ${(err as Error).message}`);
+  mkdirSync(outputDir, { recursive: true });
+  copyFileSync(source, destination);
+  console.log(`bind receipt copied: ${source} -> ${destination}`);
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(`could not copy bind receipt from ${source}: ${message}`);
   process.exit(1);
 }
